@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestion de l’école</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f6b4f">
+<style>
+:root{--f:#f3f6f5;--c:#fff;--t:#10261f;--v:#0f6b4f;--r:#b3261e}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:16px;font:16px system-ui,sans-serif;background:var(--f);color:var(--t)}
+input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #9bb;width:100%;margin:4px 0}
+button{background:var(--v);color:#fff;border:0}
+section,li{background:var(--c);border-radius:10px;padding:12px;margin:10px 0;list-style:none}
+ul{padding:0}
+li img{width:56px;height:56px;object-fit:cover;border-radius:50%;float:left;margin-right:10px}
+.dette{color:var(--r);font-weight:700}
+li div{clear:both;display:flex;gap:8px}
+</style>
+</head>
+<body>
+<h1>Gestion de l’école</h1>
+<p id="total"></p>
+<section>
+<input id="nom" placeholder="Nom de l’élève">
+<input id="classe" placeholder="Classe">
+<input id="frais" type="number" min="0" placeholder="Frais à payer">
+<label>Photo <input id="photo" type="file" accept="image/*"></label>
+<button onclick="ajouter()">Ajouter l’élève</button>
+</section>
+<input id="q" placeholder="Rechercher un élève" oninput="afficher()">
+<ul id="liste"></ul>
+<button onclick="sauvegarder()">Exporter une sauvegarde</button>
+<label>Restaurer une sauvegarde <input type="file" accept=".json" onchange="restaurer(this)"></label>
+<script>
+let eleves = [];
+try { eleves = JSON.parse(localStorage.getItem('eleves')) || []; } catch (e) {}
+const $ = id => document.getElementById(id);
+const propre = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const paye = e => e.paiements.reduce((s, p) => s + p.montant, 0);
+
+function enregistrer() {
+  try { localStorage.setItem('eleves', JSON.stringify(eleves)); }
+  catch (e) { alert('Enregistrement impossible : mémoire pleine ou bloquée.'); }
+  afficher();
+}
+async function reduire(fichier) {
+  if (!fichier) return '';
+  const img = await createImageBitmap(fichier);
+  const c = document.createElement('canvas');
+  c.width = c.height = 160;
+  const m = Math.min(img.width, img.height);
+  c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, 160, 160);
+  return c.toDataURL('image/jpeg', 0.7);
+}
+async function ajouter() {
+  const nom = $('nom').value.trim();
+  if (!nom) return alert('Écrivez le nom de l’élève.');
+  eleves.push({ nom, classe: $('classe').value, frais: Number($('frais').value), photo: await reduire($('photo').files[0]), paiements: [] });
+  ['nom', 'classe', 'frais', 'photo'].forEach(id => $(id).value = '');
+  enregistrer();
+}
+function payer(i) {
+  const montant = Number(prompt('Montant payé ?'));
+  if (!(montant > 0)) return;
+  eleves[i].paiements.push({ montant, date: new Date().toLocaleDateString('fr-FR') });
+  enregistrer();
+}
+function supprimer(i) {
+  if (confirm('Supprimer ' + eleves[i].nom + ' ?')) { eleves.splice(i, 1); enregistrer(); }
+}
+function afficher() {
+  const q = $('q').value.toLowerCase();
+  $('liste').innerHTML = eleves.map((e, i) => e.nom.toLowerCase().includes(q) ? `<li>
+    ${e.photo.startsWith('data:image/') ? `<img src="${propre(e.photo)}" alt="">` : ''}
+    <b>${propre(e.nom)}</b> (${propre(e.classe)})<br>
+    Payé : ${paye(e)} / ${Number(e.frais)}<br>
+    <span class="${e.frais > paye(e) ? 'dette' : ''}">Reste : ${e.frais - paye(e)}</span>
+    <details><summary>Historique</summary>${e.paiements.map(p => propre(p.date) + ' : ' + Number(p.montant)).join('<br>') || 'Aucun paiement'}</details>
+    <div><button onclick="payer(${i})">Paiement</button><button onclick="supprimer(${i})">Supprimer</button></div></li>` : '').join('');
+  $('total').textContent = eleves.length + ' élève(s), reste à percevoir : ' + eleves.reduce((s, e) => s + e.frais - paye(e), 0);
+}
+function sauvegarder() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(eleves)], { type: 'application/json' }));
+  a.download = 'sauvegarde-ecole.json';
+  a.click();
+}
+async function restaurer(champ) {
+  try {
+    const d = JSON.parse(await champ.files[0].text());
+    if (!Array.isArray(d) || !d.every(e => e.nom && Array.isArray(e.paiements))) throw 0;
+    if (confirm('Remplacer les données actuelles ?')) { eleves = d; enregistrer(); }
+  } catch (e) { alert('Ce fichier n’est pas une sauvegarde valide.'); }
+}
+afficher();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+</script>
+</body>
+</html>
